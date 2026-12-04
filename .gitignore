@@ -25,3 +25,4 @@ training_data/
 data
 generate_training_frames.py
 train_3d_cnn.py
+src/training/python_notebooks/train_llm_gen_config.ipynb

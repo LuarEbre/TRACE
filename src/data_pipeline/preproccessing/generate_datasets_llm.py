@@ -146,6 +146,11 @@ DRIVING_BEHAVIOUR = [
     {"need_inverse_traffic": True,  "traffic_density": 0.45, "traffic_mode": "trigger", "accident_prob": 0.9,  "static_traffic_object": True},
 ]
 
+# ped_density, cyc_density
+ADDITIONAL_BEHAVIOUR = [
+    #{"ped_density": 0.0, "cyc_density": 0.0},
+]
+
 # start_seed, num_scenarios
 INITIALIZATION = []
 
@@ -159,6 +164,11 @@ def log_uniform_float(low: float, high: float, decimals: int = 2) -> float:
 def generate_random_datasets(amount:int) -> list[dict]:
     data_sets = []
     # generate random variance of correct JSON datasets 
+    num_templates = [t for t in ROAD_TEMPLATES if t["type"] == "block_num"]
+    seq_templates = [t for t in ROAD_TEMPLATES if t["type"] == "block_sequence"]
+
+    #TODO: Sequence specific datasets, pedestrians, bicycle (density)
+
     for _ in range(amount):
 
         road = random.choice(ROAD_TEMPLATES).copy()
@@ -168,6 +178,15 @@ def generate_random_datasets(amount:int) -> list[dict]:
 
         # logical adjustments
         # if lane_number > 3 -> density lower? performance optimization
+
+        # 45% block_num 55% block_sequence
+        if random.random() < 0.45:
+            road = random.choice(num_templates).copy()
+        else:
+            road = random.choice(seq_templates).copy()
+
+        if random.random() < 0.20:
+            behaviour["static_traffic_object"] = not behaviour["static_traffic_object"]
 
         if behaviour["traffic_density"] > 0:
             behaviour["traffic_density"] = log_uniform_float(0.05, 0.90)
@@ -183,11 +202,37 @@ def generate_random_datasets(amount:int) -> list[dict]:
         road["lane_width"] = round(max(1.0, min(5.0, road["lane_width"] + random.uniform(-0.25, 0.25))), 2)
         road["exit_length"] = max(25, min(100, road["exit_length"] + random.choice([-10, -5, 0, 5, 10, 15])))
 
-        if road["type"] == "block_sequence" and random.random() < 0.2:
-            length = log_uniform_int(2, 25)
+        # block_num random number [2,12] every 60%
+        if road["type"] == "block_num" and random.random() < 0.60:
+            road["config"] = random.randint(2, 12)
+            road["lane_num"] = random.choice([1, 2, 3, 4, 5])
+            
+            if road["lane_num"] > 1 and road["lane_width"] < 2.2:
+                road["lane_width"] = round(random.uniform(2.8, 3.8), 2)
+
+        # block_sequence random combination of 2-5 blocks, 40% of time
+        if road["type"] == "block_sequence" and random.random() < 0.40:
+            length = random.randint(2, 5)
             road["config"] = "".join(
                 random.choices(["S", "C", "O", "T", "r", "R"], weights=[5, 3, 2, 2, 1, 1], k=length)
             )
+
+        # adjust lane when block_sequence
+        if road["type"] == "block_sequence" and random.random() < 0.25:
+            road["lane_num"] = random.choice([2, 3, 4])
+            if road["lane_width"] < 2.2:
+                road["lane_width"] = round(random.uniform(2.9, 3.8), 2)
+
+        # pedestrians 
+
+        if random.random() < 0.6:
+            ped_density = log_uniform_float(0,1)
+        else: ped_density = 0
+
+        # cyclist
+        if random.random() < 0.6:
+            cyc_density = log_uniform_float(0,1)
+        else: cyc_density = 0
 
         target_json = {
             "start_seed": start_seed, # null or random [1,10.000]
@@ -198,8 +243,8 @@ def generate_random_datasets(amount:int) -> list[dict]:
             "traffic_mode": behaviour["traffic_mode"],
             "accident_prob": behaviour["accident_prob"],
             "static_traffic_object": behaviour["static_traffic_object"],
-            #"pedestrian": random.choice([True, False]),
-            #"cyclist": random.choice([True, False]),
+            "pedestrian": ped_density, # additional param -> needs to be removed before starting a simulation
+            "cyclist": cyc_density, # additional param
             # traffic lights? 
             "map_config": {
                 "type": road["type"],
