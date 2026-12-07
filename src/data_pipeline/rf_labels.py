@@ -1,6 +1,15 @@
 import numpy as np
 import polars as pl
 
+NEIGHBOR_IDS = [
+    "precedingId",
+    "followingId",
+    "leftPrecedingId",
+    "leftFollowingId",
+    "rightPrecedingId",
+    "rightFollowingId",
+]
+
 def make_labels(df : pl.DataFrame) -> pl.DataFrame:
     H = 25
     TTC_CAP = 10.0
@@ -40,6 +49,7 @@ def make_labels(df : pl.DataFrame) -> pl.DataFrame:
         stops = np.searchsorted(frames, frames + H, side="right")
         complete = (frames + H) <= frames[-1]
 
+        
         # Prefix sums count lane changes in future window
         prefix = np.r_[0, np.cumsum(lane_change, dtype=np.int64)]
         idx = np.arange(n)
@@ -67,3 +77,43 @@ def make_labels(df : pl.DataFrame) -> pl.DataFrame:
     )
 
     return out
+
+def add_neighbor_features(df: pl.DataFrame) -> pl.DataFrame:
+    relations = [c for c in NEIGHBOR_IDS if c in df.columns]
+    if not relations:
+        raise ValueError(f"No neighbor ID columns found. Columns: {df.columns}")
+
+    # One small lookup table reused for all six joins
+    lookup = df.select("frame", "id", "x", "vx")
+    out = df
+    del df
+
+    for rel in relations:
+        prefix = rel.removesuffix("Id")
+        temp_id = f"_{prefix}_id"
+        temp_x = f"_{prefix}_x"
+        temp_vx = f"_{prefix}_vx"
+
+        neighbor_rows = lookup.select(
+            "frame",
+            pl.col("id").alias(temp_id),
+            pl.col("x").alias(temp_x),
+            pl.col("vx").alias(temp_vx),
+        )
+        
+        out = (
+            out.join(
+                neighbor_rows,
+                left_on=["frame", rel],
+                right_on=["frame", temp_id],
+                how="left"
+            )
+            .with_columns(
+                (pl.col(temp_x) - pl.col("x")).alias(f"{prefix}_dx"),
+                (pl.col(temp_vx) - pl.col("vx")).alias(f"{prefix}_dvx"),
+            )
+            .drop(temp_x, temp_vx)
+        )
+    
+    return out
+

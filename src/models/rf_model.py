@@ -1,7 +1,7 @@
 from pathlib import Path
 from sklearn.metrics import classification_report, confusion_matrix, precision_recall_curve
 import xgboost as xgb
-from data_pipeline.rf_labels import make_labels
+from data_pipeline.rf_labels import make_labels, add_neighbor_features
 import polars as pl
 import numpy as np
 
@@ -10,9 +10,19 @@ files = sorted(folder.glob("*_processed.csv"))
 test_file = "03_processed.csv"
 val_file = "08_processed.csv"
 
-needed = ["id", "frame", "lane_id", "x", "y", "vx", "vy", "heading", "ax", "ay", "length", "ttc"]
+needed = ["id", "frame", "lane_id", "x", "y", "vx", "vy", "heading", 
+          "ax", "ay", "length", "ttc", "precedingId", "followingId",
+          "leftPrecedingId", "leftFollowingId", "rightPrecedingId", 
+          "rightFollowingId",]
 
-feature_cols = ["x", "y", "vx", "vy", "heading", "ax", "ay", "length"]
+feature_cols = ["x", "y", "vx", "vy", "heading", "ax", "ay", "length", 
+                "preceding_dx", "preceding_dvx", 
+                "following_dx", "following_dvx",
+                "leftPreceding_dx", "leftPreceding_dvx",
+                "leftFollowing_dx", "leftFollowing_dvx",
+                "rightPreceding_dx", "rightPreceding_dvx",
+                "rightFollowing_dx", "rightFollowing_dvx",]
+
 model_cols = [*feature_cols, "lane_change_soon"]
 
 train_parts = []
@@ -22,7 +32,8 @@ val_df = None
 # create the labels, find held-out-file
 for path in files:
     raw = pl.read_csv(path).select(needed)
-
+    
+    raw = add_neighbor_features(raw)
     labeled_part = make_labels(raw)
     
     # remove rows with unkown labels and discard unused columns now
