@@ -57,6 +57,13 @@ def translate_data(tracks_path: str, meta_path: str) -> pl.DataFrame:
         pl.col("lane_id").cast(pl.Int32),
 
         pl.col("precedingId").cast(pl.Int32),
+        pl.col("followingId").cast(pl.Int32),
+        pl.col("leftPrecedingId").cast(pl.Int32),
+        pl.col("leftAlongsideId").cast(pl.Int32),
+        pl.col("leftFollowingId").cast(pl.Int32),
+        pl.col("rightPrecedingId").cast(pl.Int32),
+        pl.col("rightAlongsideId").cast(pl.Int32),
+        pl.col("rightFollowingId").cast(pl.Int32),
     ])
     
     # Sort the frame after frame and id
@@ -157,3 +164,4 @@ if __name__ == "__main__":
     IN_DIR = "./data/raw/highD"
     OUT_DIR = "./data/translated/highD"
     
+    process_datasets(IN_DIR, OUT_DIR)

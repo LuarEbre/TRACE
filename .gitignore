@@ -26,3 +26,5 @@ data
 generate_training_frames.py
 train_3d_cnn.py
 src/data_pipeline/data_translation_old.py
+src/models/__pycache__/*
+src/data_pipeline/__pycache__/*
