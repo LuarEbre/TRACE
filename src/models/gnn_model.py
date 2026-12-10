@@ -15,19 +15,22 @@ class GNNVehiclePositionPredictor(torch.nn.Module):
 
         # Main Sequence Block
         self.pos_head = nn.Sequential(
-                nn.Linear(hidden_dim, 32),
-                nn.ReLU(),
+            nn.Linear(hidden_dim, 32),
+            nn.ReLU(),
                 
-                # Output dimension is 2 (target_x, target_y)
-                nn.Linear(32,2)
-                )
+            # Output dimension is 2 (target_x, target_y)
+            nn.Linear(32,2)
+            )
 
     # defines steps of forward propagation
-    def forward(self, data):
+    def forward(self, data, edge_index=None):
 
         # x = Tensor with features of node
         # edge_index = Tensor describing what nodes are connected
-        x, edge_index = data.x, data.edge_index
+        if edge_index is None:
+            x, edge_index = data.x, data.edge_index
+        else:
+            x = data
 
         # First Conv Attention Layer
         x = self.conv1(x, edge_index)

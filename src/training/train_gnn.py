@@ -8,7 +8,7 @@ from src.models.gnn_model import GNNVehiclePositionPredictor
 
 def main():
     DATASET_PATH = Path("data/training_data/highD")
-    SAVE_PATH = "trained_models/gnn_trained.pth"
+    SAVE_PATH = "model-repository/gnn/1/gnn_trained.pth"
     
     EPOCHS = 10
     BATCH_SIZE = 16

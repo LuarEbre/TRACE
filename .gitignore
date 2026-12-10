@@ -9,8 +9,7 @@ data/raw/highd-dataset-v1.0
 data/training_data/highD/*
 data/training_data/*
 data/translated/highD/*
-trained_models/*
-trained_models/
+model-repository/gnn/1/gnn_trained.pth
 trace_env/
 .git/
 shell.nix
