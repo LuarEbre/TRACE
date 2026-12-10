@@ -21,6 +21,7 @@ generate_training_frames.py
 train_3d_cnn.py
 src/testing.py
 training_data/
+runs/
 data
 generate_training_frames.py
 train_3d_cnn.py
