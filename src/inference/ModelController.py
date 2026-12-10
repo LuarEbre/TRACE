@@ -6,7 +6,7 @@ import redis
 import tritonclient.http as httpclient
 
 from calc_metrics_online import calc_and_add_metrics
-from gnn_strategy import BaseModelStrategy, GNNStrategy
+from ModelStrategy import BaseModelStrategy
 
 
 DTYPE_MAP = {
@@ -16,9 +16,6 @@ DTYPE_MAP = {
     np.dtype(np.int32): "INT32",
 }
 
-STRATEGIES = [
-        GNNStrategy(model_name="GNN", radius=30.0, frame_step=1)
-        ]
 
 class ModelController:
     def __init__(
@@ -67,20 +64,3 @@ class ModelController:
             raw_out = self.infer(strategy.model_name, inputs)
             formatted_out = strategy.format_output(raw_out)
             self.save_to_redis(frame=frame, model_name=strategy.model_name, output=formatted_out)
-
-    def run_live(self, block_ms: int = 1000) -> None:
-        while True:
-            streams = self.redis.xread({self.queue_stream: self._last_id}, count=1, block=block_ms)
-            for _, messages in streams:
-                for msg_id, fields in messages:
-                    self._last_id = msg_id
-                    df = pl.DataFrame(json.loads(fields["rows"]))
-                    frame = int(fields.get("frame", df["frame"][0] if "frame" in df.columns else 0))
-                    self.step(frame, df)
-
-
-if __name__ == "__main__":
-    controller = ModelController(
-        strategies=STRATEGIES
-    )
-    controller.run_live()
