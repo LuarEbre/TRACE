@@ -2,7 +2,6 @@ import torch
 import torch.nn as nn
 from torch_geometric.nn import GATConv
 
-
 class GNNVehiclePositionPredictor(torch.nn.Module):
 
     # defines model structure and layers
