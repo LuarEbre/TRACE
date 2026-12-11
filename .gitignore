@@ -25,3 +25,5 @@ runs/
 data
 generate_training_frames.py
 train_3d_cnn.py
+__pycache__/
+*.py[cod]
