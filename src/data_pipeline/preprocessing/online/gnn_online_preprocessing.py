@@ -13,7 +13,7 @@ class GNNPreprocessing(BasePreprocessor):
     def preprocess(self, df: pl.DataFrame) -> Dict[str, np.ndarray]:
         feature_cols = [
             "x", "y", "vx", "vy", "ax", "ay",
-            "heading", "lentgh", "width", "lane_id",
+            "heading", "length", "width", "lane_id",
             "dhw", "rel_speed", "lat_dist", "thw", "ttc", "drac",
             ]
 

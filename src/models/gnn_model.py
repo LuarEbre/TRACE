@@ -1,45 +1,53 @@
 import torch
 import torch.nn as nn
-from torch_geometric.nn import GATConv
+from torch_geometric.nn import GATv2Conv
 
-class GNNVehiclePositionPredictor(torch.nn.Module):
 
-    # defines model structure and layers
-    def __init__(self, in_features, hidden_dim):
+class GNNVehiclePositionPredictor(nn.Module):
+    def __init__(self, in_features: int, out_features: int = 2, hidden_dim: int = 64):
         super().__init__()
 
-        # Convolution Attention Layer
-        self.conv1 = GATConv(in_features, hidden_dim, heads=2, concat=True)
-        self.conv2 = GATConv(hidden_dim * 2, hidden_dim, heads=1, concat=False)
+        # Normalisation & Projection on hidden_dim
+        self.norm_in = nn.LayerNorm(in_features)
+        self.proj = nn.Linear(in_features, hidden_dim)
+
+        # Graph Attention Layers
+        self.conv1 = GATv2Conv(hidden_dim, hidden_dim, heads=2, concat=False)
+        self.norm1 = nn.LayerNorm(hidden_dim)
+
+        self.conv2 = GATv2Conv(hidden_dim, hidden_dim, heads=1, concat=False)
+        self.norm2 = nn.LayerNorm(hidden_dim)
+
+        # Activation and Dropout
+        self.act = nn.GELU()
+        self.drop = nn.Dropout(p=0.1)
 
         # Main Sequence Block
         self.pos_head = nn.Sequential(
-            nn.Linear(hidden_dim, 32),
-            nn.ReLU(),
-                
-            # Output dimension is 2 (target_x, target_y)
-            nn.Linear(32,2)
-            )
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.GELU(),
+            nn.Linear(hidden_dim // 2, out_features),
+        )
 
-    # defines steps of forward propagation
     def forward(self, data, edge_index=None):
-
-        # x = Tensor with features of node
-        # edge_index = Tensor describing what nodes are connected
         if edge_index is None:
             x, edge_index = data.x, data.edge_index
         else:
             x = data
 
-        # First Conv Attention Layer
-        x = self.conv1(x, edge_index)
-        x = torch.relu(x)
+        if x.numel() == 0:
+            return torch.empty(
+                (0, self.pos_head[-1].out_features),
+                dtype=x.dtype,
+                device=x.device,
+            )
 
-        # Seconds Conv Attention Layer
-        x = self.conv2(x, edge_index)
-        x = torch.relu(x)
+        edge_index = edge_index.to(device=x.device, dtype=torch.long)
 
-        # Main Sequence Block
-        pred_positions = self.pos_head(x)
+        y = self.act(self.proj(self.norm_in(x)))
 
-        return pred_positions
+        y = self.norm1(y + self.drop(self.act(self.conv1(y, edge_index))))
+
+        y = self.norm2(y + self.drop(self.act(self.conv2(y, edge_index))))
+
+        return self.pos_head(y)
