@@ -8,5 +8,6 @@ trace_evn/
 .git/
 shell.nix
 training_data/
-generate_training_frames.py
-train_3d_cnn.py
+checkpoints
+.vscode
+__pycache__/
