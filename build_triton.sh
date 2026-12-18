@@ -1,3 +1,3 @@
 #!/bin/bash
 
-docker build -t triton:26.11-slim . 
+docker build -f Dockerfile.triton -t triton:26.11-slim . 

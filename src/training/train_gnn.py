@@ -1,91 +1,93 @@
+from pathlib import Path
 import torch
 import torch.nn as nn
-from pathlib import Path
-from torch_geometric.loader import DataLoader
-
+from torch.utils.data import random_split
 from torch.utils.tensorboard import SummaryWriter
+from torch_geometric.loader import DataLoader
+from datetime import datetime
 
-# Imports model definition
 from src.models.gnn_model import GNNVehiclePositionPredictor
 
 
 def main():
     DATASET_PATH = Path("data/training_data/highD")
-    SAVE_PATH = "model-repository/gnn/1/gnn_trained.pth"
-    
-    EPOCHS = 10
-    BATCH_SIZE = 16
+    SAVE_PATH = Path("model-repository/gnn/1/gnn_trained.pth")
 
-    # If gpu is found, then use it otherwise use cpu
+    EPOCHS = 2
+    BATCH_SIZE = 16
+    HIDDEN_DIM = 64
+    LR = 0.001
+
     DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     
-    # tensorboard writer
-    writer = SummaryWriter(log_dir="runs/gnn")
+    run_name = f"gnn_{datetime.now()}"
+    log_dir = Path("runs") / run_name
 
-    # load data
-    pth_files = sorted(DATASET_PATH.glob("*.pth"))
+    writer = SummaryWriter(log_dir=log_dir)
 
-    # Create model, optimizer and loss function(MSE)
-    model = GNNVehiclePositionPredictor(in_features=16, hidden_dim=64).to(DEVICE)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    # Load all scenarios graphs
+    graphs = []
+    for pth_file in sorted(DATASET_PATH.glob("*.pth")):
+        loaded = torch.load(pth_file, weights_only=False)
+        graphs.extend(loaded)
+
+    # Train-Test Split: 80%/20%
+    val_size = int(len(graphs) * 0.2)
+    train_size = len(graphs) - val_size
+    train_dataset, val_dataset = random_split(graphs, [train_size, val_size])
+
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
+
+    model = GNNVehiclePositionPredictor(in_features=16, hidden_dim=HIDDEN_DIM).to(DEVICE)
+    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
     criterion = nn.MSELoss()
-    
-    # Write model graph to tensorboard via a model wrapper
-    # Uses single data instance as sample
-    sample_scenario = torch.load(pth_files[0], weights_only=False)
-    sample = next(iter(DataLoader(sample_scenario, batch_size=1))).to(DEVICE)
 
-    try:
-        writer.add_graph(model, (sample.x, sample.edge_index))
-    except Exception as e:
-        print("Tensorboard Graph visualisation failed: ", e)
+    best_val_loss = float("inf")
 
-    # Training Loop
-
-    # set model to training mode
-    model.train()
+    # Train and Validation loop
     for epoch in range(EPOCHS):
-        total_loss = 0.0
-        total_batches = 0
-        
-        for pth in pth_files:
-            scenario = torch.load(pth, weights_only=False)
+        model.train()
+        train_loss = 0.0
 
-            loader = DataLoader(scenario, batch_size=BATCH_SIZE, shuffle=True)
-            
-            # Train model with data in batches
-            for batch in loader:
-            
-                # move data to device
+        for batch in train_loader:
+            batch = batch.to(DEVICE)
+            optimizer.zero_grad()
+
+            pred = model(batch)
+            loss = criterion(pred, batch.y)
+
+            loss.backward()
+            optimizer.step()
+
+            train_loss += loss.item()
+
+        avg_train_loss = train_loss / len(train_loader)
+
+        model.eval()
+        val_loss = 0.0
+
+        with torch.no_grad():
+            for batch in val_loader:
                 batch = batch.to(DEVICE)
+                pred = model(batch)
+                loss = criterion(pred, batch.y)
+                val_loss += loss.item()
 
-                # reset gradients to zero
-                optimizer.zero_grad()
- 
-                # forward pass
-                pred_risks = model(batch)
+        avg_val_loss = val_loss / len(val_loader)
 
-                # Calc loss (pred vs ground truth y)
-                loss = criterion(pred_risks, batch.y)
+        # Logging loss to tensorboard
+        writer.add_scalar("loss_train", avg_train_loss, epoch)
+        writer.add_scalar("loss_val", avg_val_loss, epoch)
+        print(f"Epoch {epoch + 1}/{EPOCHS} | Train: {avg_train_loss:.4f} | Val: {avg_val_loss:.4f}")
 
-                # Backpropagation and optimize step
-                loss.backward()
-                optimizer.step()
+        # Save best model
+        if avg_val_loss < best_val_loss:
+            best_val_loss = avg_val_loss
+            torch.save(model.state_dict(), SAVE_PATH)
 
-                total_loss += loss.item()
-                total_batches += 1
-        
-        avg_loss = total_loss / max(total_batches, 1)
-        
-        print(f"Epoch {epoch+1} | Loss: {avg_loss:.4f}")
-        writer.add_scalar(tag="Loss", scalar_value=avg_loss, global_step=epoch + 1)
-    
-    # Close the tensorboard writer
     writer.close()
 
-    # Save trained model
-    torch.save(model.state_dict(), SAVE_PATH)
 
 if __name__ == "__main__":
     main()
-
