@@ -1,153 +1,157 @@
+import json
+import random
 from pathlib import Path
-from sklearn.metrics import classification_report, confusion_matrix, precision_recall_curve
-from data_pipeline.rf_labels import make_labels, add_neighbor_features
-import polars as pl
+
 import numpy as np
-import xgboost as xgb
+import polars as pl
+from sklearn.metrics import (
+    average_precision_score,
+    f1_score,
+    precision_recall_curve,
+    precision_score,
+    recall_score,
+    confusion_matrix,
+)
+from xgboost import XGBClassifier
 
-# loading path and files
-folder = Path("data/translated/highD")
-files = sorted(folder.glob("*_processed.csv"))
-test_file = "03_processed.csv"
-val_file = "08_processed.csv"
+from data_pipeline.rf_labels import make_labels, add_neighbor_features
 
-# specify all the columns that are neaded after reading the file
-needed = ["id", "frame", "lane_id", "x", "y", "vx", "vy", "heading", 
-          "ax", "ay", "length", "ttc", "precedingId", "followingId",
-          "leftPrecedingId", "leftFollowingId", "rightPrecedingId", 
-          "rightFollowingId",]
-
-# specifiy all the columns that will be extracted as features
-feature_cols = ["x", "y", "vx", "vy", "heading", "ax", "ay", "length", 
-                "preceding_dx", "preceding_dvx", 
+# define variables
+DATA_DIR = Path("data/translated/highD")
+OUT_DIR = Path("models")
+N_RUNS = 3
+N_VAL = 3
+BASE_SEED = 42
+FEATURE_COLS = ["x", "y", "vx", "vy", "heading", "ax", "ay", "length",
+                "preceding_dx", "preceding_dvx",
                 "following_dx", "following_dvx",
                 "leftPreceding_dx", "leftPreceding_dvx",
                 "leftFollowing_dx", "leftFollowing_dvx",
                 "rightPreceding_dx", "rightPreceding_dvx",
                 "rightFollowing_dx", "rightFollowing_dvx",]
+NEEDED_COLS = ["id", "frame", "lane_id", "x", "y", "vx", "vy", "heading",
+                "ax", "ay", "length", "ttc", "precedingId", "followingId",
+                "leftPrecedingId", "leftFollowingId", "rightPrecedingId",
+                "rightFollowingId",]
 
-# specify all the columns that will be needed for training
-model_cols = [*feature_cols, "lane_change_soon"]
+def load(files):
+    parts = []
+    for f in files:
+        df = pl.read_csv(f, columns=NEEDED_COLS)
+        df = add_neighbor_features(df)
+        df = make_labels(df)
+        df = df.filter(pl.col("lane_change_soon").is_not_null())
+        df = df.with_columns(pl.col("lane_change_soon").cast(pl.Int8))
+        parts.append(df)
+    return pl.concat(parts)
 
-# places to store the data
-train_parts = []
-test_df = None
-val_df = None
+def print_confusion(name, y_true, y_pred):
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    tn, fp, fn, tp = cm.ravel()
+    print(f"\nConfusion matrix ({name})")
+    print(f"        pred 0      pred 1")
+    print(f"actual 0    {tn:>12,d} {fp:>11,d}")
+    print(f"actual 1    {fn:>12,d} {tp:>11,d}")
 
-# read the files and process them, split test, training, validation
-for path in files:
-    raw = pl.read_csv(path).select(needed)
-    
-    raw = add_neighbor_features(raw)
-    labeled_part = make_labels(raw)
-    
-    # remove rows with unkown labels and discard unused columns now
-    labeled_part = (
-        labeled_part
-        .filter(pl.col("lane_change_soon").is_not_null())
-        .select(model_cols)
+def train_eval(train_files, val_files, test_file):
+    train_df = load(train_files)
+    X_train = train_df.select(FEATURE_COLS).to_numpy()
+    y_train = train_df["lane_change_soon"].to_numpy()
+
+    model = XGBClassifier(
+        n_estimators=500,
+        max_depth=6,
+        learning_rate=0.05,
+        tree_method="hist",
+        eval_metric="aucpr",
     )
-    del raw
+    model.fit(X_train, y_train)
+
+    #Validation: AUCPR and the threshold that maximises F1
+    val_df = load(val_files)
+    X_val = val_df.select(FEATURE_COLS).to_numpy()
+    y_val = val_df["lane_change_soon"].to_numpy()
+    proba_val = model.predict_proba(X_val)[:, 1]
+
+    val_aucpr = average_precision_score(y_val, proba_val)
+    precision, recall, thresholds = precision_recall_curve(y_val, proba_val)
+    f1_curve = 2 * precision * recall / (precision + recall + 1e-12)
+    threshold = float(thresholds[np.argmax(f1_curve[:-1])])
+
+    #Test: report only, never used for selection
+    test_df = load([test_file])
+    X_test = test_df.select(FEATURE_COLS).to_numpy()
+    y_test = test_df["lane_change_soon"].to_numpy()
+    proba_test = model.predict_proba(X_test)[:, 1]
+    pred_test = (proba_test >= threshold).astype(int)
     
-    if path.name == test_file:
-        test_df = labeled_part
-    elif path.name == val_file:
-        val_df = labeled_part
-    else:
-        train_parts.append(labeled_part)
+    print_confusion("test", y_test, pred_test)
+
+    return {
+        "model": model,
+        "threshold": threshold,
+        "val_aucpr": float(val_aucpr),
+        "test_precision": float(precision_score(y_test, pred_test)),
+        "test_recall": float(recall_score(y_test, pred_test)),
+        "test_f1": float(f1_score(y_test, pred_test)),
+    }
+
+all_files = sorted(DATA_DIR.glob("*_processed.csv"))
+runs = []
+
+print(f"Data dir exists: {DATA_DIR.exists()}")
+print(f"Files found: {len(all_files)}")
+print(f"Example: {all_files[:3]}")
+
+
+for i in range(N_RUNS):
+    rng = random.Random(BASE_SEED + i)
+    drawn = rng.sample(all_files, N_VAL + 1)
+    test_file = drawn[0]
+    val_files = drawn[1:]
+    train_files = [f for f in all_files if f != test_file and f not in val_files]
     
-    del labeled_part
+    print(f"train={len(train_files)} val={len(val_files)} test={test_file.name}")
 
-if test_df is None:
-    raise ValueError(f"Could not find file: {test_file}")
-if val_df is None:
-    raise ValueError(f"Could not find file: {val_file}")
+    result = train_eval(train_files, val_files, test_file)
+    result.update({
+        "run": i,
+        "test_file": test_file.name,
+        "validation_files": [p.name for p in val_files],
+    })
+    runs.append(result)
+    print(f"Run {i}: val AUCPR {result['val_aucpr']:.5f}, test F1 {result['test_f1']:.2f}")
 
-# converts array into a data frame
-train_df = pl.concat(train_parts)
-del train_parts
+# Select by validation AUCPR only
+best = max(runs, key=lambda r: r["val_aucpr"])
 
-# specify the labels of the datasets into X and y
-X_train = train_df.select(feature_cols).to_numpy().astype(np.float32, copy=False)
-y_train = train_df["lane_change_soon"].cast(pl.Int32).to_numpy()
+# Spread across runs, to judge stability
+f1s = np.array([r["test_f1"] for r in runs])
+print(f"Test F1 accross {N_RUNS} runs: {f1s.mean():.3f} ± {f1s.std():.3f}")
 
-X_test = test_df.select(feature_cols).to_numpy().astype(np.float32, copy=False)
-y_test = test_df["lane_change_soon"].cast(pl.Int32).to_numpy()
+# Export the best run
+OUT_DIR.mkdir(exist_ok=True)
+best["model"].save_model(OUT_DIR / "rf_xgb.json")
 
-X_val = val_df.select(feature_cols).to_numpy().astype(np.float32, copy=False)
-y_val = val_df["lane_change_soon"].cast(pl.Int32).to_numpy()
-
-# Give positive examples more training weight
-#negative_count = (y_train == 0).sum()
-#positive_count = (y_train == 1).sum()
-#scale_pos_weight = negative_count / positive_count
-
-# Create DMatrix for the data
-dtrain = xgb.DMatrix(X_train, label=y_train)
-dtest = xgb.DMatrix(X_test, label=y_test)
-
-#y_val = np.asarray(y_val, dtype=np.float32).reshape(-1)
-
-dval = xgb.DMatrix(X_val, label=y_val)
-
-# delete not needed data
-del X_train, X_test, X_val
-del y_train
-del train_df, test_df, val_df
-
-# specify the params of the training
-params = {
-        "objective": "binary:logistic",
-        "eval_metric": "aucpr",
-        "tree_method": "hist",
-        #"scale_pos_weight": scale_pos_weight,
-        "max_depth": 5,
-        "eta": 0.05,
-        "min_child_weight": 5,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
+metadata = {
+    "best_run": best["run"],
+    "threshold": best["threshold"],
+    "features": FEATURE_COLS,
+    "test_file": best["test_file"],
+    "validation_files": best["validation_files"],
+    "val_aucpr": best["val_aucpr"],
+    "test_metrics": {
+        "precision_class_1": best["test_precision"],
+        "recall_class_1": best["test_recall"],
+        "f1_class_1": best["test_f1"],
+    },
+    "all_runs_test_f1": {
+        "mean": float(f1s.mean()),
+        "std": float(f1s.std()),
+    },
 }
+with open(OUT_DIR / "rf_xgb_metadata.json", "w") as f:
+    json.dump(metadata, f, indent=2)
 
-# train the model
-model = xgb.train(
-            params,
-            dtrain,
-            num_boost_round=300,
-            evals=[(dval, "validation")],
-            early_stopping_rounds=30,
-            verbose_eval=25,
-        )
-
-# Tune the probability cutoff on validation data
-val_prob = model.predict(
-            dval,
-            iteration_range=(0, model.best_iteration + 1),
-        )
-
-# calculate precision, recall and thresholds
-precision, recall, thresholds = precision_recall_curve(y_val, val_prob)
-
-# among cutoffs with specified recall, choose one with best precision
-eligible = np.where(recall[:-1] >= 0.8)[0]
-
-# find the best threshold
-if len(eligible):
-    best_idx = eligible[np.argmax(precision[:-1][eligible])]
-    threshold = thresholds[best_idx]
-else:
-    # if no cutoff reaches the recall, choose best f1 cutoff
-    f1 = 2 * precision[:-1] * recall[:-1] / (precision[:-1] + recall[:-1] + 1e-12)
-    threshold = thresholds[np.argmax(f1)]
-
-# Evaluate once on the untouched test recording
-test_prob = model.predict(
-            dtest,
-            iteration_range=(0, model.best_iteration + 1),
-        )
-test_pred = (test_prob >= threshold).astype(int)
-
-print("Choosen threshold: ", threshold)
-print(confusion_matrix(y_test, test_pred))
-print(classification_report(y_test, test_pred, zero_division=0))
 
 
