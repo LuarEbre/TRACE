@@ -66,6 +66,8 @@ def main():
 
         model.eval()
         val_loss = 0.0
+        cv_errors = []
+        dt = 0.04
 
         with torch.no_grad():
             for batch in val_loader:
@@ -73,13 +75,20 @@ def main():
                 pred = model(batch)
                 loss = criterion(pred, batch.y)
                 val_loss += loss.item()
+                
+                pos = batch.x[:, :2]
+                vel = batch.x[:, 2:4]
+                cv_pred = pos + vel * dt
+                cv_errors.append(torch.sqrt(((cv_pred - target) ** 2).sum(dime=1)).cpu())
 
         avg_val_loss = val_loss / len(val_loader)
+        const_val_ade = torch.cat(cv_errors).mean().item()
 
         # Logging loss to tensorboard
         writer.add_scalar("loss_train", avg_train_loss, epoch)
         writer.add_scalar("loss_val", avg_val_loss, epoch)
-        print(f"Epoch {epoch + 1}/{EPOCHS} | Train: {avg_train_loss:.4f} | Val: {avg_val_loss:.4f}")
+        writer.add_scalar("val/const_vel_ADE_m", const_val_ade, epoch)
+        print(f"Epoch {epoch + 1}/{EPOCHS} | Train: {avg_train_loss:.4f} | Val: {avg_val_loss:.4f} | CV_ADE: {const_val_ade:.4f}")
 
         # Save best model
         if avg_val_loss < best_val_loss:
