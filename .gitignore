@@ -27,3 +27,5 @@ generate_training_frames.py
 train_3d_cnn.py
 __pycache__/
 *.py[cod]
+model-repository/gnn/1/gnn_trained.pth
+model-repository/gnn/2/gnn_trained.pth

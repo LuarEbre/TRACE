@@ -1,53 +1,41 @@
-import torch
 import torch.nn as nn
-from torch_geometric.nn import GATv2Conv
+import torch.nn.functional as F
+from torch_geometric.nn import TransformerConv
 
+HIDDEN_DIM = 64
 
-class GNNVehiclePositionPredictor(nn.Module):
-    def __init__(self, in_features: int, out_features: int = 2, hidden_dim: int = 64):
+class GNNTrajectoryPredictor(nn.Module):
+    """Output per vehicle: 25 time steps x (dx, dy) in metres."""
+
+    def __init__(self, in_features, future_steps=25, use_graph=True):
         super().__init__()
+        self.future_steps = future_steps
+        self.use_graph = use_graph      # False = baseline without neighbours
 
-        # Normalisation & Projection on hidden_dim
-        self.norm_in = nn.LayerNorm(in_features)
-        self.proj = nn.Linear(in_features, hidden_dim)
+        # 1) process every vehicle on its own
+        self.encoder = nn.Linear(in_features, HIDDEN_DIM)
 
-        # Graph Attention Layers
-        self.conv1 = GATv2Conv(hidden_dim, hidden_dim, heads=2, concat=False)
-        self.norm1 = nn.LayerNorm(hidden_dim)
+        # 2) collect information from neighbours (4 edge values)
+        self.conv1 = TransformerConv(HIDDEN_DIM, HIDDEN_DIM, edge_dim=4)
+        self.conv2 = TransformerConv(HIDDEN_DIM, HIDDEN_DIM, edge_dim=4)
 
-        self.conv2 = GATv2Conv(hidden_dim, hidden_dim, heads=1, concat=False)
-        self.norm2 = nn.LayerNorm(hidden_dim)
-
-        # Activation and Dropout
-        self.act = nn.GELU()
-        self.drop = nn.Dropout(p=0.1)
-
-        # Main Sequence Block
-        self.pos_head = nn.Sequential(
-            nn.Linear(hidden_dim, hidden_dim // 2),
-            nn.GELU(),
-            nn.Linear(hidden_dim // 2, out_features),
+        # 3) prediction
+        self.head = nn.Sequential(
+            nn.Linear(HIDDEN_DIM, HIDDEN_DIM),
+            nn.ReLU(),
+            nn.Linear(HIDDEN_DIM, future_steps * 2),
         )
 
-    def forward(self, data, edge_index=None):
-        if edge_index is None:
-            x, edge_index = data.x, data.edge_index
-        else:
-            x = data
+        # start the last layer at zero: the untrained model equals constant velocity
+        nn.init.zeros_(self.head[2].weight)
+        nn.init.zeros_(self.head[2].bias)
 
-        if x.numel() == 0:
-            return torch.empty(
-                (0, self.pos_head[-1].out_features),
-                dtype=x.dtype,
-                device=x.device,
-            )
+    def forward(self, data):
+        x = F.relu(self.encoder(data.x))
 
-        edge_index = edge_index.to(device=x.device, dtype=torch.long)
+        if self.use_graph:
+            x = x + F.relu(self.conv1(x, data.edge_index, data.edge_attr))
+            x = x + F.relu(self.conv2(x, data.edge_index, data.edge_attr))
 
-        y = self.act(self.proj(self.norm_in(x)))
-
-        y = self.norm1(y + self.drop(self.act(self.conv1(y, edge_index))))
-
-        y = self.norm2(y + self.drop(self.act(self.conv2(y, edge_index))))
-
-        return self.pos_head(y)
+        out = self.head(x)
+        return out.view(-1, self.future_steps, 2)

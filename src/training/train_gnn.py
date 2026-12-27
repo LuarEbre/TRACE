@@ -1,98 +1,145 @@
+from datetime import datetime
 from pathlib import Path
+
 import torch
 import torch.nn as nn
-from torch.utils.data import random_split
 from torch.utils.tensorboard import SummaryWriter
 from torch_geometric.loader import DataLoader
-from datetime import datetime
 
-from src.models.gnn_model import GNNVehiclePositionPredictor
+from src.models.gnn_model import GNNTrajectoryPredictor
+
+DATASET_PATH = Path("data/training_data/highD")
+SAVE_PATH = Path("model-repository/gnn/2/gnn_trained.pth")
+
+EPOCHS = 20
+BATCH_SIZE = 64
+LR = 0.001
+
+# Decides if the Graph layers of the model are active or not
+USE_GRAPH = True
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def load_data():
+    train_data, test_data = [], []
+
+    for file in sorted(DATASET_PATH.glob("*_pyg.pth")):
+        
+        # Load the .pth file
+        graphs = torch.load(file, weights_only=False)
+        
+        # The number of the scenario used for the split
+        number = int(file.name.split("_")[0])
+        
+        # Splits int train and test data by modulo of the szenario number
+        if number % 10 == 9:
+            test_data.extend(graphs)
+        else:
+            train_data.extend(graphs)
+
+    return train_data, test_data
 
 
 def main():
-    DATASET_PATH = Path("data/training_data/highD")
-    SAVE_PATH = Path("model-repository/gnn/1/gnn_trained.pth")
+    train_data, test_data = load_data()
+    print(f"Data/Graphs: train {len(train_data)}, test {len(test_data)}")
 
-    EPOCHS = 2
-    BATCH_SIZE = 16
-    HIDDEN_DIM = 64
-    LR = 0.001
+    train_loader = DataLoader(train_data, batch_size=BATCH_SIZE, shuffle=True)
+    test_loader = DataLoader(test_data, batch_size=BATCH_SIZE)
 
-    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
-    run_name = f"gnn_{datetime.now()}"
-    log_dir = Path("runs") / run_name
-
-    writer = SummaryWriter(log_dir=log_dir)
-
-    # Load all scenarios graphs
-    graphs = []
-    for pth_file in sorted(DATASET_PATH.glob("*.pth")):
-        loaded = torch.load(pth_file, weights_only=False)
-        graphs.extend(loaded)
-
-    # Train-Test Split: 80%/20%
-    val_size = int(len(graphs) * 0.2)
-    train_size = len(graphs) - val_size
-    train_dataset, val_dataset = random_split(graphs, [train_size, val_size])
-
-    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
-
-    model = GNNVehiclePositionPredictor(in_features=16, hidden_dim=HIDDEN_DIM).to(DEVICE)
+    model = GNNTrajectoryPredictor(train_data[0].num_features, use_graph=USE_GRAPH).to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
-    criterion = nn.MSELoss()
+    criterion = nn.SmoothL1Loss()
 
-    best_val_loss = float("inf")
+    # Create Summary Writer for Tensorboard
+    writer = SummaryWriter(f"runs/gnn/{datetime.now():%Y%m%d}_EPOCHS:{EPOCHS}_BATCH_SIZE:{BATCH_SIZE}_LR:{LR}")
+    
+    # --Train and validation loop--
+    
+    # init best value with infinity (set to first error)
+    best_error = float("inf")
 
-    # Train and Validation loop
     for epoch in range(EPOCHS):
+        
+        # Set model to train modus (Activates autogradient)
         model.train()
+
         train_loss = 0.0
 
         for batch in train_loader:
             batch = batch.to(DEVICE)
+            
+            # Gradients set to zero
             optimizer.zero_grad()
 
+            # forward pass of model
             pred = model(batch)
-            loss = criterion(pred, batch.y)
 
+            # Calc loss only on batches, where a future of 5 steps exists
+            loss = criterion(pred[batch.has_future], batch.y[batch.has_future])
+
+            # backpropagation
             loss.backward()
+
+            # optimize the weights of the model with adam
             optimizer.step()
-
+            
+            # Append the current loss
             train_loss += loss.item()
+        
+        train_loss = train_loss / len(train_loader)
 
-        avg_train_loss = train_loss / len(train_loader)
+        # --Eval per epoch--
 
+        # Set model to eval mode (Disables autograd)
         model.eval()
-        val_loss = 0.0
+        
+        # Criterion error
+        model_errors = []
+
+        # Baseline error (Constant velocity)
         cv_errors = []
-        dt = 0.04
 
         with torch.no_grad():
-            for batch in val_loader:
+            for batch in test_loader:
+
                 batch = batch.to(DEVICE)
-                pred = model(batch)
-                loss = criterion(pred, batch.y)
-                val_loss += loss.item()
                 
-                pos = batch.x[:, :2]
-                vel = batch.x[:, 2:4]
-                cv_pred = pos + vel * dt
-                cv_errors.append(torch.sqrt(((cv_pred - target) ** 2).sum(dime=1)).cpu())
+                # forward pass with test data
+                pred = model(batch)
+                
+                # get ground truth
+                y = batch.y[batch.has_future]
 
-        avg_val_loss = val_loss / len(val_loader)
-        const_val_ade = torch.cat(cv_errors).mean().item()
+                # Error = prediction - ground truth
+                model_errors.append(pred[batch.has_future] - y)
 
-        # Logging loss to tensorboard
-        writer.add_scalar("loss_train", avg_train_loss, epoch)
-        writer.add_scalar("loss_val", avg_val_loss, epoch)
-        writer.add_scalar("val/const_vel_ADE_m", const_val_ade, epoch)
-        print(f"Epoch {epoch + 1}/{EPOCHS} | Train: {avg_train_loss:.4f} | Val: {avg_val_loss:.4f} | CV_ADE: {const_val_ade:.4f}")
+                #TODO understand this line
+                cv_errors.append(-y)
 
-        # Save best model
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
+        # Root mean squared error of model error
+        model_rmse = torch.cat(model_errors).pow(2).mean(dim=0).sqrt()
+
+        # Root mean squared error of baseline
+        cv_rmse = torch.cat(cv_errors).pow(2).mean(dim=0).sqrt()
+        
+        test_loss = model_rmse.mean().item()
+
+        print(f"Epoch {epoch + 1}/{EPOCHS} | Train Loss {train_loss:.4f} | Test Loss {test_loss:.3f} m") 
+        
+        # Print rmse of model and cv based on long and lateral data
+        for second in range(1, 6):
+            step = second * 5 - 1
+            print(f"  {second}s | long.: model {model_rmse[step, 0]:.2f} m, CV {cv_rmse[step, 0]:.2f} m"
+                  f" | lat.: model {model_rmse[step, 1]:.2f} m, CV {cv_rmse[step, 1]:.2f} m")
+
+        writer.add_scalar("loss/train", train_loss, epoch)
+        writer.add_scalar("loss/test", test_loss, epoch)
+        writer.add_scalar("rmse/val_const_velocity", cv_rmse.mean().item(), epoch)
+        
+        # Save model with least loss
+        if test_loss < best_error:
+            best_error = test_loss
             torch.save(model.state_dict(), SAVE_PATH)
 
     writer.close()
