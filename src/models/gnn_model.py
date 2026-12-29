@@ -2,12 +2,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch_geometric.nn import TransformerConv
 
-HIDDEN_DIM = 64
+HIDDEN_DIM = 32
 
 class GNNTrajectoryPredictor(nn.Module):
     """Output per vehicle: 25 time steps x (dx, dy) in metres."""
 
-    def __init__(self, in_features, future_steps=25, use_graph=True):
+    def __init__(self, in_features, hidden_dim=HIDDEN_DIM, future_steps=25, use_graph=True):
         super().__init__()
         self.future_steps = future_steps
         self.use_graph = use_graph      # False = baseline without neighbours

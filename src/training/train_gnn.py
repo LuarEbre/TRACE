@@ -11,14 +11,14 @@ from src.models.gnn_model import GNNTrajectoryPredictor
 DATASET_PATH = Path("data/training_data/highD")
 SAVE_PATH = Path("model-repository/gnn/2/gnn_trained.pth")
 
-EPOCHS = 20
-BATCH_SIZE = 64
-LR = 0.001
+# Output from Optuna: Best parameters: {'lr': 0.0014164095589482711, 'batch_size': 32, 'hidden_dim': 32} Best epoch: 18
+EPOCHS = 18
+BATCH_SIZE = 32
+LR = 0.001416
 
 # Decides if the Graph layers of the model are active or not
 USE_GRAPH = True
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
 
 def load_data():
     train_data, test_data = [], []
@@ -47,12 +47,12 @@ def main():
     train_loader = DataLoader(train_data, batch_size=BATCH_SIZE, shuffle=True)
     test_loader = DataLoader(test_data, batch_size=BATCH_SIZE)
 
-    model = GNNTrajectoryPredictor(train_data[0].num_features, use_graph=USE_GRAPH).to(DEVICE)
+    model = GNNTrajectoryPredictor(train_data[0].num_features, hidden_dim=32, use_graph=USE_GRAPH).to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
     criterion = nn.SmoothL1Loss()
 
     # Create Summary Writer for Tensorboard
-    writer = SummaryWriter(f"runs/gnn/{datetime.now():%Y%m%d}_EPOCHS:{EPOCHS}_BATCH_SIZE:{BATCH_SIZE}_LR:{LR}")
+    writer = SummaryWriter(f"runs/gnn/{datetime.now():%Y%m%d}_EPOCHS:{EPOCHS}_BATCH_SIZE:{BATCH_SIZE}_LR:{LR}_GRAPH:{USE_GRAPH}")
     
     # --Train and validation loop--
     
@@ -114,7 +114,7 @@ def main():
                 # Error = prediction - ground truth
                 model_errors.append(pred[batch.has_future] - y)
 
-                #TODO understand this line
+                # y = real_pos - CV_pos => cv_error = -y
                 cv_errors.append(-y)
 
         # Root mean squared error of model error
