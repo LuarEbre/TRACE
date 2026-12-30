@@ -8,7 +8,7 @@ from torch_geometric.data import Data
 STATE_COLUMNS = ["x", "y", "vx", "vy", "ax", "ay", "length", "width"]
 NODE_SCALE = torch.tensor([40.0, 1.0, 2.0, 1.0, 10.0, 3.0])
 EDGE_SCALE = torch.tensor([50.0, 4.0, 10.0, 1.0])
-FUTURE_TIMES = torch.arange(1, 26) * 0.2 
+FUTURE_TIMES = torch.arange(1, 26) * 0.2
 
 
 def build_graph(state):
@@ -31,7 +31,7 @@ def constant_velocity(state):
     return state[:, None, :2] + state[:, None, 2:4] * FUTURE_TIMES[None, :, None]
 
 FUTURE_FRAMES = np.arange(1, 26) * 5
-SAMPLE_EVERY = 25 
+SAMPLE_EVERY = 25
 
 
 def load_csv(path):
