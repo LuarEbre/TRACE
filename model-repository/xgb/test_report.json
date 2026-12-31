@@ -1,0 +1,21 @@
+{
+  "test_average_precision": 0.9013747441522519,
+  "threshold_from_calibration": 0.36393359303474426,
+  "test_precision": 0.8116504854368932,
+  "test_recall": 0.8476122883504005,
+  "test_f1": 0.82924168030551,
+  "confusion_matrix": {
+    "tn": 1069564,
+    "fp": 1940,
+    "fn": 1503,
+    "tp": 8360
+  },
+  "calibration_recordings": [
+    "55_processed.parquet",
+    "12_processed.parquet"
+  ],
+  "test_recordings": [
+    "39_processed.parquet",
+    "24_processed.parquet"
+  ]
+}

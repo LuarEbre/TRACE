@@ -160,8 +160,11 @@ def process_datasets(in_dir: str, out_dir: str):
     print("\n Finished processing files.")
 
 # Entry point, defines directories
+def main():
+    INPUT_DIR = "./data/raw/highD"
+    OUTPUT_DIR = "./data/translated/highD"
+
+    process_datasets(INPUT_DIR, OUTPUT_DIR)
+
 if __name__ == "__main__":
-    IN_DIR = "./data/raw/highD"
-    OUT_DIR = "./data/translated/highD"
-    
-    process_datasets(IN_DIR, OUT_DIR)
+    main()

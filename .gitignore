@@ -13,7 +13,8 @@ trained_models/*
 trained_models/
 trace_env/
 .git/
-shell.nix
+.direnv/
+.envrc
 src/testing
 src/data_pipeline/preproccessing/llm_config_trainset.jsonl
 training_data/
@@ -28,3 +29,8 @@ train_3d_cnn.py
 src/data_pipeline/data_translation_old.py
 src/models/__pycache__/*
 src/data_pipeline/__pycache__/*
+runs/
+splits/
+src/__pycache__/
+src/data_pipeline/preprocessing/__pycache__/
+

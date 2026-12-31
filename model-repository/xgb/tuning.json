@@ -1,0 +1,50 @@
+{
+  "params": {
+    "objective": "binary:logistic",
+    "eval_metric": "aucpr",
+    "tree_method": "hist",
+    "nthread": -1,
+    "max_depth": 7,
+    "eta": 0.032190231299106024,
+    "subsample": 0.877532822114019,
+    "colsample_bytree": 0.7026159719029085,
+    "min_child_weight": 1.837924157373872,
+    "lambda": 7.898119329629295,
+    "gamma": 0.8859522759308939
+  },
+  "rounds": 901,
+  "best_trial": 28,
+  "validation_aucpr": 0.9276524204659902,
+  "search_train_recordings": [
+    "58_processed.parquet",
+    "36_processed.parquet",
+    "43_processed.parquet",
+    "23_processed.parquet",
+    "49_processed.parquet",
+    "60_processed.parquet",
+    "03_processed.parquet",
+    "57_processed.parquet",
+    "25_processed.parquet",
+    "04_processed.parquet",
+    "52_processed.parquet",
+    "22_processed.parquet",
+    "18_processed.parquet",
+    "54_processed.parquet",
+    "42_processed.parquet",
+    "06_processed.parquet",
+    "47_processed.parquet",
+    "41_processed.parquet",
+    "29_processed.parquet"
+  ],
+  "validation_recordings": [
+    "17_processed.parquet",
+    "21_processed.parquet",
+    "56_processed.parquet",
+    "59_processed.parquet",
+    "34_processed.parquet",
+    "20_processed.parquet",
+    "10_processed.parquet",
+    "37_processed.parquet",
+    "32_processed.parquet"
+  ]
+}

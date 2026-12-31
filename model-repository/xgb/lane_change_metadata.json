@@ -1,0 +1,42 @@
+{
+  "feature_cols": [
+    "x",
+    "y",
+    "vx",
+    "vy",
+    "heading",
+    "ax",
+    "ay",
+    "length",
+    "preceding_dx",
+    "preceding_dvx",
+    "following_dx",
+    "following_dvx",
+    "leftPreceding_dx",
+    "leftPreceding_dvx",
+    "leftFollowing_dx",
+    "leftFollowing_dvx",
+    "rightPreceding_dx",
+    "rightPreceding_dvx",
+    "rightFollowing_dx",
+    "rightFollowing_dvx"
+  ],
+  "target_col": "lane_change_soon",
+  "prediction_horizon_seconds": 3,
+  "threshold": 0.36393359303474426,
+  "xgboost_params": {
+    "objective": "binary:logistic",
+    "eval_metric": "aucpr",
+    "tree_method": "hist",
+    "nthread": -1,
+    "max_depth": 7,
+    "eta": 0.032190231299106024,
+    "subsample": 0.877532822114019,
+    "colsample_bytree": 0.7026159719029085,
+    "min_child_weight": 1.837924157373872,
+    "lambda": 7.898119329629295,
+    "gamma": 0.8859522759308939
+  },
+  "num_boost_round": 901,
+  "model_file": "lane_change.json"
+}
